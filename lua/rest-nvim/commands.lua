@@ -296,6 +296,48 @@ local rest_command_tbl = {
             }
         end,
     },
+    run_all = {
+        impl = function(args, opts)
+            if vim.bo.filetype ~= "http" then
+                vim.notify(
+                    "`:Rest run` can be only called from http file",
+                    vim.log.levels.ERROR,
+                    { title = "rest.nvim" }
+                )
+                return
+            end
+            vim.notify("Running multiple file isn't supported yet", vim.log.levels.INFO, { title = "rest.nvim" })
+            if #args > 1 then
+                vim.notify("Running multiple file isn't supported yet", vim.log.levels.WARN, { title = "rest.nvim" })
+                return
+            end
+            if opts.smods.tab ~= -1 then
+                vim.notify(
+                    "`:Rest run_all` cannot be run with `:tab` command modifier",
+                    vim.log.levels.ERROR,
+                    { title = "rest.nvim" }
+                )
+                return
+            end
+            ui().clear()
+            request().run_all()
+            open_result_ui(opts)
+        end,
+        ---@return string[]
+        complete = function(args)
+            local names = parser().get_request_names(0)
+            local matches = vim.iter(names)
+                :filter(function(name)
+                    return name:find("^" .. vim.pesc(args))
+                end)
+                :map(function(name)
+                    name = name:gsub("%s+", "\\ ")
+                    return name
+                end)
+                :totable()
+            return matches
+        end,
+    },
 }
 
 local function rest(opts)

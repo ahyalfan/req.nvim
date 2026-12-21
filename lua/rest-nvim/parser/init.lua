@@ -406,13 +406,19 @@ function parser.get_request_node(name)
     return req_node
 end
 
+---@class ParseOptions
+---@field preserve_local? boolean
+
 ---Parse the request node and create Request object. Returns `nil` if parsing
 ---failed.
 ---@param node TSNode Tree-sitter request node
 ---@param source Source
 ---@param ctx? rest.Context
+---@param opts? ParseOptions
 ---@return rest.Request|nil
-function parser.parse(node, source, ctx)
+function parser.parse(node, source, ctx, opts)
+    opts = opts or {}
+
     assert(node:type() == "section")
     assert(not node:has_error())
     local req_node = node:field("request")[1]
@@ -551,7 +557,11 @@ function parser.parse(node, source, ctx)
         body = body,
         handlers = handlers,
     }
-    ctx:clear_local()
+
+    if not opts.preserve_local then
+        ctx:clear_local()
+    end
+
     jar.load_cookies(req)
     return req
 end
