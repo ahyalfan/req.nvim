@@ -41,8 +41,15 @@ local Context = require("rest-nvim.context").Context
 ---@type rest.Request|nil
 local rest_nvim_last_request = nil
 
+---@class rest.RunRequestOpts
+---@field update_ui? boolean Whether to update response UI
+---@field update_request? boolean Whether to update request UI
+
 ---@param req rest.Request
-local function run_request(req)
+---@param opts? rest.RunRequestOpts
+local function run_request(req, opts)
+    opts = opts or {}
+
     logger.debug("running request:" .. req.name)
     local client = clients.get_available_clients(req)[1]
     if not client then
@@ -63,7 +70,7 @@ local function run_request(req)
     ui.update({ request = req })
     local ok, res = pcall(client.request(req).wait)
     if not ok then
-        logger.error("request failed")
+        logger.error("request failed: " .. tostring(res))
         vim.notify("request failed. See `:Rest logs` for more info", vim.log.levels.ERROR, { title = "rest.nvim" })
         return
     end
@@ -89,7 +96,10 @@ local function run_request(req)
     jar.update_jar(req.url, res)
 
     -- update result UI
-    ui.update({ response = res })
+    if opts.update_ui ~= false then
+        ui.update({ response = res })
+    end
+    return res
     -- FIXME(boltless): return future to pass the command state
 end
 
@@ -133,6 +143,48 @@ end
 
 function M.last_request()
     return rest_nvim_last_request
+end
+
+function M.run_all()
+    local bufnr = vim.api.nvim_get_current_buf()
+    local req_nodes = parser.get_all_request_nodes(bufnr) --use buffer active
+    if not req_nodes or #req_nodes == 0 then -- check req_nodes not nill or zero array
+        return
+    end
+    local ctx = Context:new()
+    if config.env.enable and vim.b._rest_nvim_env_file then
+        ctx:load_file(vim.b._rest_nvim_env_file)
+    end
+
+    logger.debug(string.format("[run_all] created context=%s", tostring(ctx)))
+
+    nio.run(function()
+        for i, req_node in ipairs(req_nodes) do
+            logger.debug(string.format("[run_all] parsing request #%d context=%s", i, tostring(ctx)))
+
+            local req = parser.parse(req_node, bufnr, ctx, { preserve_local = true })
+
+            if not req then
+                logger.error("failed to parse request")
+                vim.notify("failed to parse request", vim.log.levels.ERROR, { title = "rest.nvim" })
+                return
+            end
+            local highlight = config.highlight
+            if highlight.enable then
+                utils.ts_highlight_node(0, req_node, require("rest-nvim.api").namespace, highlight.timeout)
+            end
+            last_response = run_request(req, {
+                update_ui = false,
+            })
+
+            logger.debug(string.format("[run_all] after request #%d postId=%s", i, tostring(ctx:resolve("postId"))))
+
+            if not last_response then
+                return
+            end
+        end
+        ui.update({ response = last_response })
+    end)
 end
 
 return M
