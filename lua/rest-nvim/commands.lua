@@ -306,7 +306,6 @@ local rest_command_tbl = {
                 )
                 return
             end
-            vim.notify("Running multiple file isn't supported yet", vim.log.levels.INFO, { title = "rest.nvim" })
             if #args > 1 then
                 vim.notify("Running multiple file isn't supported yet", vim.log.levels.WARN, { title = "rest.nvim" })
                 return
