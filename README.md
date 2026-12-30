@@ -230,6 +230,36 @@ Request-Body
 > for `.http` file syntax. You can find examples of use in the [spec/examples](./spec/examples)
 > directory.
 
+#### Multipart form data
+
+Use a `multipart/form-data` body to send form fields and upload files:
+
+```http
+POST https://example.com/upload
+Content-Type: multipart/form-data; boundary=WebAppBoundary
+
+--WebAppBoundary
+Content-Disposition: form-data; name="title"
+
+hello {{name}}
+--WebAppBoundary
+Content-Disposition: form-data; name="file"; filename="photo.png"
+Content-Type: image/png
+
+< ./photo.png
+--WebAppBoundary--
+```
+
+- The body is sent with `curl -F`, which generates its own boundary, so the boundary written
+  in the `.http` file only separates the parts.
+- Part headers other than `Content-Disposition` and `Content-Type` are sent too.
+- File paths are relative to the `.http` file.
+
+> [!NOTE]
+> Inside a multipart body, `< ./file` and `<@ ./file` are the same: the file is uploaded as-is,
+> so binary and large files work, and `{{variables}}` in the file content are **not** expanded.
+> Variables written in the `.http` file itself (field values, `filename`, file path) are expanded.
+
 ### Keybindings
 
 By default `rest.nvim` does not have any key mappings except the result buffers so you will not have

@@ -16,6 +16,15 @@ local Context = require("rest-nvim.context").Context
 ---@field __TYPE "json"|"xml"|"raw"|"graphql"|"multipart_form_data"|"external"
 ---@field data any
 
+---A part of `multipart/form-data` body. Either `value` or `path` is set.
+---@class rest.Request.Body.MultipartPart
+---@field name string Form field name (`name` of `Content-Disposition`)
+---@field filename? string File name to send (`filename` of `Content-Disposition`)
+---@field content_type? string `Content-Type` of the part
+---@field headers string[] Other headers of the part, formatted as `Name: value`
+---@field value? string Inline content of the part
+---@field path? string Path of the file to upload as the part content
+
 ---@class rest.Request
 ---The request identifier (`nil` on anonymous requests. e.g. parsed from raw string)
 ---@field name? string

@@ -1,0 +1,48 @@
+@title=hello
+### Multipart form data
+# inside multipart body, `< ./file` and `<@ ./file` are the same: the file is uploaded as-is
+# and `{{variables}}` in the file content are NOT expanded
+POST https://example.com:8080/api/upload
+Content-Type: multipart/form-data; boundary=WebAppBoundary
+
+--WebAppBoundary
+Content-Disposition: form-data; name="title"
+
+{{title}} world
+--WebAppBoundary
+Content-Disposition: form-data; name="metadata"
+Content-Type: application/json
+X-Custom: abc
+
+{
+    "foo": "bar"
+}
+--WebAppBoundary
+Content-Disposition: form-data; name="file"; filename="{{title}}.json"
+Content-Type: application/json
+
+< ./input.json
+--WebAppBoundary
+Content-Disposition: form-data; name="raw"
+
+<@ ./input.json
+--WebAppBoundary--
+
+### Multipart form data without closing delimiter
+POST https://example.com:8080/api/upload
+Content-Type: multipart/form-data; boundary=WebAppBoundary
+
+--WebAppBoundary
+Content-Disposition: form-data; name="title"
+
+hello
+
+### Multipart form data with missing file
+POST https://example.com:8080/api/upload
+Content-Type: multipart/form-data; boundary=WebAppBoundary
+
+--WebAppBoundary
+Content-Disposition: form-data; name="file"
+
+< ./not_exist.json
+--WebAppBoundary--
