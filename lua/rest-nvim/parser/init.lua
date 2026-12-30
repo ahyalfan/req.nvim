@@ -114,6 +114,180 @@ local function parse_urlencoded_form(str)
         :join("&")
 end
 
+---Parse the `; key=value` parameters that follow the first token of a header value,
+---e.g. `; name="field"; filename="a.txt"` of a `Content-Disposition` header.
+---Values can be quoted strings, in which `\` escapes the next character.
+---@param str string
+---@return table<string,string> params parameter names are lower-cased
+local function parse_header_params(str)
+    local params = {}
+    local pos = 1
+    while true do
+        local _, key_end, key = str:find("^%s*;%s*([^%s=;]+)%s*=%s*", pos)
+        if not key_end then
+            break
+        end
+        pos = key_end + 1
+        local value = {}
+        if str:sub(pos, pos) == '"' then
+            pos = pos + 1
+            while pos <= #str and str:sub(pos, pos) ~= '"' do
+                if str:sub(pos, pos) == "\\" then
+                    pos = pos + 1
+                end
+                table.insert(value, str:sub(pos, pos))
+                pos = pos + 1
+            end
+            -- skip the closing quote
+            pos = pos + 1
+        else
+            local token = str:match("^[^;]*", pos)
+            table.insert(value, vim.trim(token))
+            pos = pos + #token
+        end
+        params[key:lower()] = table.concat(value)
+    end
+    return params
+end
+
+---Resolve a file path written in a `.http` file.
+---Relative paths are resolved from the directory of the `.http` file.
+---@param path string
+---@param source integer buffer of the `.http` file
+---@return string
+local function resolve_file_path(path, source)
+    path = vim.fs.normalize(path)
+    if path:match("^/") or path:match("^%a:/") then
+        return path
+    end
+    local basepath = vim.fs.dirname(vim.api.nvim_buf_get_name(source))
+    ---@diagnostic disable-next-line: undefined-field
+    basepath = basepath:gsub("^" .. vim.pesc(vim.uv.cwd() .. "/"), "")
+    return vim.fs.normalize(vim.fs.joinpath(basepath, path))
+end
+
+---@class rest.parser.RawMultipartPart
+---@field headers string[] header lines
+---@field body string[] content lines
+---@field in_body boolean
+
+---Split a multipart body into its parts (RFC 2046 section 5.1.1).
+---The boundary is taken from the first line of the body (`--boundary`).
+---@param text string
+---@return rest.parser.RawMultipartPart[]|nil parts
+---@return string? err
+local function split_multipart(text)
+    local normalized = text:gsub("\r\n", "\n")
+    local lines = vim.split(normalized, "\n", { plain = true })
+    local boundary = lines[1]:match("^%-%-(.-)%s*$")
+    if not boundary or boundary == "" then
+        return nil, "multipart body must start with a boundary delimiter line (`--boundary`)"
+    end
+    local delimiter = "--" .. boundary
+    local close_delimiter = delimiter .. "--"
+    local parts = {}
+    for _, line in ipairs(lines) do
+        -- delimiter lines may be followed by whitespace (transport padding)
+        local trimmed = line:match("^(.-)%s*$")
+        if trimmed == close_delimiter then
+            return parts
+        elseif trimmed == delimiter then
+            table.insert(parts, { headers = {}, body = {}, in_body = false })
+        else
+            local part = parts[#parts]
+            if part.in_body then
+                table.insert(part.body, line)
+            elseif trimmed == "" then
+                part.in_body = true
+            else
+                table.insert(part.headers, line)
+            end
+        end
+    end
+    return nil, ("multipart body is missing the closing delimiter `%s`"):format(close_delimiter)
+end
+
+---@param raw rest.parser.RawMultipartPart
+---@param source Source
+---@param context rest.Context
+---@return rest.Request.Body.MultipartPart|nil part
+---@return string? err
+local function parse_multipart_part(raw, source, context)
+    ---@type rest.Request.Body.MultipartPart
+    local part = { name = "", headers = {} }
+    local disposition
+    for _, line in ipairs(raw.headers) do
+        local key, value = line:match("^%s*([^:]-)%s*:%s*(.-)%s*$")
+        if not key or key == "" then
+            return nil, ("invalid header in multipart body: '%s'"):format(line)
+        end
+        value = expand_variables(value, context)
+        local lower_key = key:lower()
+        if lower_key == "content-disposition" then
+            disposition = value
+        elseif lower_key == "content-type" then
+            part.content_type = value
+        else
+            table.insert(part.headers, key .. ": " .. value)
+        end
+    end
+    local disposition_type, params_str = (disposition or ""):match("^%s*([^;%s]+)(.*)$")
+    if not disposition_type or disposition_type:lower() ~= "form-data" then
+        return nil, 'every part of multipart body needs a `Content-Disposition: form-data; name="..."` header'
+    end
+    local params = parse_header_params(params_str)
+    if not params.name or params.name == "" then
+        return nil, ("missing `name` in multipart body header 'Content-Disposition: %s'"):format(disposition)
+    end
+    part.name = params.name
+    part.filename = params.filename
+
+    local content = table.concat(raw.body, "\n")
+    -- `< path` and `<@ path` both upload the file as-is: curl reads it from disk,
+    -- which is safe for binary and large files
+    local file_path = not content:find("\n", 1, true) and content:match("^<@?%s+(%S.-)%s*$")
+    if file_path then
+        if type(source) ~= "number" then
+            return nil, "can't upload file from multipart body on non-existing http file"
+        end
+        ---@cast source integer
+        part.path = resolve_file_path(expand_variables(file_path, context), source)
+        ---@diagnostic disable-next-line: undefined-field
+        if not vim.uv.fs_stat(part.path) then
+            return nil, ("file to upload not found: '%s'"):format(part.path)
+        end
+    else
+        part.value = expand_variables(content, context)
+    end
+    return part
+end
+
+---Parse `multipart/form-data` body (RFC 7578).
+---tree-sitter-http doesn't split the parts, so they are parsed from the body text.
+---@param text string
+---@param source Source
+---@param context rest.Context
+---@return rest.Request.Body.MultipartPart[]|nil parts
+---@return string? err
+local function parse_multipart_form_data(text, source, context)
+    local raw_parts, err = split_multipart(text)
+    if not raw_parts then
+        return nil, err
+    end
+    if #raw_parts == 0 then
+        return nil, "multipart body has no parts"
+    end
+    local parts = {}
+    for _, raw in ipairs(raw_parts) do
+        local part, part_err = parse_multipart_part(raw, source, context)
+        if not part then
+            return nil, part_err
+        end
+        table.insert(parts, part)
+    end
+    return parts
+end
+
 ---@param content_type string?
 ---@param body_node TSNode
 ---@param source Source
@@ -196,8 +370,13 @@ function parser.parse_body(content_type, body_node, source, context)
         end
     elseif node_type == "multipart_form_data" then
         body.__TYPE = "multipart_form_data"
-        -- TODO:
-        logger.error("multipart form data is not supported yet")
+        local text = vim.treesitter.get_node_text(body_node, source)
+        local parts, err = parse_multipart_form_data(text, source, context)
+        if not parts then
+            logger.error(err)
+            return nil
+        end
+        body.data = parts
     end
     return body
 end

@@ -223,6 +223,109 @@ key5 = value5
                 },
             }, parser.parse(req_node, source))
         end)
+        describe("multipart form data", function()
+            local source = open("spec/examples/request_body/multipart_form_data.http")
+            local req_nodes = parser.get_all_request_nodes(source)
+            it("parse text and file parts", function()
+                assert.same({
+                    method = "POST",
+                    url = "https://example.com:8080/api/upload",
+                    headers = {
+                        ["content-type"] = { "multipart/form-data; boundary=WebAppBoundary" },
+                    },
+                    cookies = {},
+                    handlers = {},
+                    name = "Multipart form data",
+                    body = {
+                        __TYPE = "multipart_form_data",
+                        data = {
+                            { name = "title", headers = {}, value = "hello world" },
+                            {
+                                name = "metadata",
+                                content_type = "application/json",
+                                headers = { "X-Custom: abc" },
+                                value = '{\n    "foo": "bar"\n}',
+                            },
+                            {
+                                name = "file",
+                                filename = "hello.json",
+                                content_type = "application/json",
+                                headers = {},
+                                path = "spec/examples/request_body/input.json",
+                            },
+                            { name = "raw", headers = {}, path = "spec/examples/request_body/input.json" },
+                        },
+                    },
+                }, parser.parse(req_nodes[1], source))
+            end)
+            it("fail without closing delimiter", function()
+                local spy_log_error = spy.on(logger, "error")
+                assert.is_nil(parser.parse(req_nodes[2], source))
+                local message = "multipart body is missing the closing delimiter `--WebAppBoundary--`"
+                ---@diagnostic disable-next-line: undefined-field
+                assert.spy(spy_log_error).called_with(message)
+                spy_log_error:revert()
+            end)
+            it("fail when file to upload doesn't exist", function()
+                local spy_log_error = spy.on(logger, "error")
+                assert.is_nil(parser.parse(req_nodes[3], source))
+                local message = "file to upload not found: 'spec/examples/request_body/not_exist.json'"
+                ---@diagnostic disable-next-line: undefined-field
+                assert.spy(spy_log_error).called_with(message)
+                spy_log_error:revert()
+            end)
+            it("parse quoted Content-Disposition parameters", function()
+                local str = [[POST https://example.com
+Content-Type: multipart/form-data; boundary=B
+
+--B
+content-disposition: form-data; name="a\"b"; filename="x;y.txt"
+
+<not a file
+--B--
+]]
+                local _, tree = utils.ts_parse_source(str)
+                local req = parser.parse(assert(tree:root():child(0)), str)
+                assert.same({
+                    { name = 'a"b', filename = "x;y.txt", headers = {}, value = "<not a file" },
+                }, assert(req).body.data)
+            end)
+            it("fail when part has no name", function()
+                local str = [[POST https://example.com
+Content-Type: multipart/form-data; boundary=B
+
+--B
+Content-Disposition: form-data
+
+value
+--B--
+]]
+                local _, tree = utils.ts_parse_source(str)
+                local spy_log_error = spy.on(logger, "error")
+                assert.is_nil(parser.parse(assert(tree:root():child(0)), str))
+                local message = "missing `name` in multipart body header 'Content-Disposition: form-data'"
+                ---@diagnostic disable-next-line: undefined-field
+                assert.spy(spy_log_error).called_with(message)
+                spy_log_error:revert()
+            end)
+            it("fail to upload file from raw string source", function()
+                local str = [[POST https://example.com
+Content-Type: multipart/form-data; boundary=B
+
+--B
+Content-Disposition: form-data; name="file"
+
+< ./input.json
+--B--
+]]
+                local _, tree = utils.ts_parse_source(str)
+                local spy_log_error = spy.on(logger, "error")
+                assert.is_nil(parser.parse(assert(tree:root():child(0)), str))
+                ---@diagnostic disable-next-line: undefined-field
+                assert.spy(spy_log_error).called_with("can't upload file from multipart body on non-existing http file")
+                spy_log_error:revert()
+            end)
+        end)
         it("parse graphql body without json variables", function()
             local source = open("spec/examples/request_body/graphql.http")
             local _, tree = utils.ts_parse_source(source)

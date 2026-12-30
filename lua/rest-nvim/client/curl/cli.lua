@@ -264,6 +264,61 @@ function builder.file(file)
     return { "--data-binary", "@" .. file }
 end
 
+---Quote a value for the `-F` option. Inside double quotes curl treats `;`, `,`, `@` and `<`
+---literally, and `\` escapes `"` and `\`.
+---@param str string
+---@return string
+local function form_quote(str)
+    return '"' .. str:gsub('[\\"]', "\\%0") .. '"'
+end
+
+---@package
+---@param parts rest.Request.Body.MultipartPart[]
+---@return string[] args
+function builder.multipart(parts)
+    local args = {}
+    for _, part in ipairs(parts) do
+        local headers = part.headers or {}
+        if part.value and not part.filename and not part.content_type and #headers == 0 then
+            -- `--form-string` sends the value as-is (no `@file`, `<file` or `;type=` parsing)
+            vim.list_extend(args, { "--form-string", part.name .. "=" .. part.value })
+        else
+            local content = part.path and ("@" .. form_quote(part.path)) or form_quote(part.value or "")
+            local spec = { part.name .. "=" .. content }
+            if part.filename then
+                table.insert(spec, "filename=" .. form_quote(part.filename))
+            end
+            if part.content_type then
+                -- curl parses `type=` as a MIME type and fails to read the file when it is quoted
+                table.insert(spec, "type=" .. part.content_type)
+            end
+            for _, header in ipairs(headers) do
+                table.insert(spec, "headers=" .. form_quote(header))
+            end
+            vim.list_extend(args, { "-F", table.concat(spec, ";") })
+        end
+    end
+    return args
+end
+
+---curl generates the boundary of multipart body itself and appends it to the `Content-Type`
+---header, so a `boundary` parameter copied from the http file has to be removed.
+---@param headers table<string,string[]>
+---@return table<string,string[]>
+local function without_multipart_boundary(headers)
+    if not headers["content-type"] then
+        return headers
+    end
+    local result = vim.tbl_extend("force", {}, headers)
+    result["content-type"] = vim.tbl_map(function(value)
+        local params = vim.tbl_filter(function(param)
+            return not vim.trim(param):lower():match("^boundary%s*=")
+        end, vim.split(value, ";", { plain = true }))
+        return table.concat(params, ";")
+    end, headers["content-type"])
+    return result
+end
+
 ---@package
 ---@param version string
 ---@return string[]? args
@@ -314,7 +369,8 @@ function builder.build(req, ignore_stats)
     insert(args, req.url)
     insert(args, builder.extras(req))
     insert(args, builder.method(req.method))
-    insert(args, builder.headers(req.headers))
+    local is_multipart = req.body and req.body.__TYPE == "multipart_form_data"
+    insert(args, builder.headers(is_multipart and without_multipart_boundary(req.headers) or req.headers))
     insert(args, builder.cookies(req.cookies))
     if req.body then
         if req.body.__TYPE == "external" then
@@ -324,7 +380,7 @@ function builder.build(req, ignore_stats)
                 insert(args, builder.file(req.body.data.path))
             end
         elseif req.body.__TYPE == "multipart_form_data" then
-            log.error("multipart-form-data body is not supportted yet")
+            insert(args, builder.multipart(req.body.data))
         elseif vim.list_contains({ "json", "xml", "raw", "graphql" }, req.body.__TYPE) then
             insert(args, builder.raw_body(req.body.data))
         else

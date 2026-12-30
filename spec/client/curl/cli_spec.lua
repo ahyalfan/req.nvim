@@ -104,6 +104,58 @@ describe("curl cli builder", function()
             STAT_FORMAT,
         }, args)
     end)
+    it("from POST request with multipart form data body", function()
+        local headers = {
+            ["content-type"] = { "multipart/form-data; charset=utf-8; boundary=WebAppBoundary" },
+        }
+        local args = builder.build({
+            context = Context:new(),
+            method = "POST",
+            url = "http://localhost:8000",
+            headers = headers,
+            cookies = {},
+            handlers = {},
+            body = {
+                __TYPE = "multipart_form_data",
+                data = {
+                    { name = "title", headers = {}, value = "@hello <world;type=text/html" },
+                    {
+                        name = "metadata",
+                        content_type = "application/json",
+                        headers = { "X-Custom: abc" },
+                        value = '{"foo": "bar"}',
+                    },
+                    {
+                        name = "file",
+                        filename = "data.json",
+                        content_type = "application/json; charset=utf-8",
+                        headers = {},
+                        path = "spec/test_server/post_json.json",
+                    },
+                    { name = "raw", headers = {}, path = 'dir;with,special "chars"/a.bin' },
+                },
+            },
+        })
+        assert.same({
+            "http://localhost:8000",
+            "-X",
+            "POST",
+            "-H",
+            "Content-Type: multipart/form-data; charset=utf-8",
+            "--form-string",
+            "title=@hello <world;type=text/html",
+            "-F",
+            'metadata="{\\"foo\\": \\"bar\\"}";type=application/json;headers="X-Custom: abc"',
+            "-F",
+            'file=@"spec/test_server/post_json.json";filename="data.json";type=application/json; charset=utf-8',
+            "-F",
+            'raw=@"dir;with,special \\"chars\\"/a.bin"',
+            "-w",
+            STAT_FORMAT,
+        }, args)
+        -- request headers shouldn't be modified
+        assert.same({ "multipart/form-data; charset=utf-8; boundary=WebAppBoundary" }, headers["content-type"])
+    end)
     it("with opts.set_compressed", function()
         local args = builder.build({
             context = Context:new(),
