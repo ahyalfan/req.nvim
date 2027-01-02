@@ -491,6 +491,24 @@ foo={{VAR}}
         assert.same(1, #req.handlers)
     end)
 
+    describe("preserve_local option", function()
+        local source = "GET https://example.com\n"
+        local _, tree = utils.ts_parse_source(source)
+        local node = assert(tree:root():child(0))
+        it("clears request-local variables by default", function()
+            local ctx = context:new()
+            ctx:set_local("token", "abc123")
+            assert(parser.parse(node, source, ctx))
+            assert.same({}, ctx.lv)
+        end)
+        it("keeps request-local variables with preserve_local", function()
+            local ctx = context:new()
+            ctx:set_local("token", "abc123")
+            assert(parser.parse(node, source, ctx, { preserve_local = true }))
+            assert.same({ token = "abc123" }, ctx.lv)
+        end)
+    end)
+
     -- TODO: update this testcase
     --   it("create context from source", function()
     --     local source = [[

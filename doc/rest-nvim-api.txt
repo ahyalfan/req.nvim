@@ -177,7 +177,14 @@ parser.get_request_node({name})                        *parser.get_request_node*
         {name}  (string|nil)  @return TSNode?
 
 
-parser.parse({node}, {source}, {ctx?})                            *parser.parse*
+ParseOptions                                                      *ParseOptions*
+    Options for |parser.parse|
+
+    Fields: ~
+        {preserve_local?}  (boolean)  Keep request-local variables in `ctx` after parsing instead of clearing them, so they carry over to the next request parsed with the same context (used by `:Rest run_all`)
+
+
+parser.parse({node}, {source}, {ctx?}, {opts?})                   *parser.parse*
     Parse the request node and create Request object. Returns `nil` if parsing
     failed.
 
@@ -185,6 +192,7 @@ parser.parse({node}, {source}, {ctx?})                            *parser.parse*
         {node}    (TSNode)        Tree-sitter request node
         {source}  (Source)
         {ctx?}    (rest.Context)
+        {opts?}   (ParseOptions)  Parse options
 
     Returns: ~
         (rest.Request|nil)

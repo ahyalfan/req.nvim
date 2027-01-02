@@ -25,6 +25,29 @@ describe(":Rest curl", function()
     end)
 end)
 
+describe(":Rest run_all", function()
+    it("notify when called outside of http file", function()
+        vim.cmd.enew()
+        local spy_notify = spy.on(vim, "notify")
+        vim.cmd("Rest run_all")
+        assert
+            ---@diagnostic disable-next-line: undefined-field
+            .spy(spy_notify)
+            .called_with("`:Rest run_all` can be only called from http file", vim.log.levels.ERROR, { title = "rest.nvim" })
+        spy_notify:revert()
+    end)
+    it("notify when called with arguments", function()
+        open("spec/examples/run_all.http")
+        local spy_notify = spy.on(vim, "notify")
+        vim.cmd("Rest run_all login")
+        assert
+            ---@diagnostic disable-next-line: undefined-field
+            .spy(spy_notify)
+            .called_with("`:Rest run_all` doesn't take arguments", vim.log.levels.WARN, { title = "rest.nvim" })
+        spy_notify:revert()
+    end)
+end)
+
 describe(":Rest run", function()
     nio.tests.it("notify on request failed", function()
         open("spec/examples/basic_get.http")

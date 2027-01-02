@@ -1,0 +1,17 @@
+### login
+POST https://example.com/login
+
+# @lang=lua
+> {%
+local body = vim.json.decode(response.body)
+request.variables.set("token", body.token)
+%}
+
+### profile
+# with `:Rest run_all`, `token` is the request-local variable set by the "login" request
+GET https://example.com/profile?token={{token}}
+
+### override
+# the request-local `token` takes precedence over this in-place variable during `:Rest run_all`
+@token = from-file
+GET https://example.com/override?token={{token}}

@@ -585,7 +585,10 @@ function parser.get_request_node(name)
     return req_node
 end
 
+---Options for |parser.parse|
 ---@class ParseOptions
+---Keep request-local variables in `ctx` after parsing instead of clearing them, so they
+---carry over to the next request parsed with the same context (used by `:Rest run_all`)
 ---@field preserve_local? boolean
 
 ---Parse the request node and create Request object. Returns `nil` if parsing
@@ -593,7 +596,7 @@ end
 ---@param node TSNode Tree-sitter request node
 ---@param source Source
 ---@param ctx? rest.Context
----@param opts? ParseOptions
+---@param opts? ParseOptions Parse options
 ---@return rest.Request|nil
 function parser.parse(node, source, ctx, opts)
     opts = opts or {}
