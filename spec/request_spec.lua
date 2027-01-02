@@ -89,10 +89,7 @@ describe("run_all", function()
         assert(request.run_all()).wait()
         assert.is_nil(vim.env.token)
         client.sent = {}
-        request.run("profile")
-        wait_until(function()
-            return #client.sent == 1
-        end)
+        assert(request.run("profile").wait())
         assert.same({ "https://example.com/profile?token=" }, client.sent)
     end)
 
@@ -109,10 +106,7 @@ describe("run_all", function()
         end
         assert.is_nil(vim.env.token)
         client.sent = {}
-        request.run("override")
-        wait_until(function()
-            return #client.sent == 1
-        end)
+        assert(request.run("override").wait())
         assert.same({ "https://example.com/override?token=from-file" }, client.sent)
     end)
 end)
