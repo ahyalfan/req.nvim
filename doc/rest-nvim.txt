@@ -38,6 +38,14 @@ rest.nvim user commands                                     *rest-nvim.commands*
                                  no name is provided, run request under the
                                  cursor.
 
+ run_all                         Execute all HTTP requests in current file,
+                                 one at a time from top to bottom. Stops at
+                                 the first request that fails. Request-local
+                                 variables carry over to the following
+                                 requests, override `@var` declared later in
+                                 the file, and are discarded when the run
+                                 ends.
+
  last                            Re-run the last executed request.
 
  logs                            Open the rest.nvim logs file.

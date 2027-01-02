@@ -154,6 +154,15 @@ function M.last_request()
     return rest_nvim_last_request
 end
 
+---Run all requests in current file, one at a time from top to bottom.
+---Stops at the first request that fails to parse or to send. The response of the
+---last request is shown in the result pane.
+---
+---All requests share one context. Request-local variables (`request.variables.set()`
+---in scripts) carry over to the following requests, take precedence over `@var`
+---declared later in the file, and are discarded when the run ends, even if it fails.
+---`client.global.set()` sets `vim.env` instead, which lasts for the whole Vim session.
+---@return nio.tasks.Task|nil task Task running the requests, `nil` if there is no request to run
 function M.run_all()
     local bufnr = vim.api.nvim_get_current_buf()
     local req_nodes = parser.get_all_request_nodes(bufnr) --use buffer active
@@ -167,7 +176,8 @@ function M.run_all()
 
     logger.debug(string.format("[run_all] created context=%s", tostring(ctx)))
 
-    nio.run(function()
+    return nio.run(function()
+        local last_response
         for i, req_node in ipairs(req_nodes) do
             logger.debug(string.format("[run_all] parsing request #%d context=%s", i, tostring(ctx)))
 

@@ -13,6 +13,14 @@
 ---                                 no name is provided, run request under the
 ---                                 cursor.
 ---
+--- run_all                         Execute all HTTP requests in current file,
+---                                 one at a time from top to bottom. Stops at
+---                                 the first request that fails. Request-local
+---                                 variables carry over to the following
+---                                 requests, override `@var` declared later in
+---                                 the file, and are discarded when the run
+---                                 ends.
+---
 --- last                            Re-run the last executed request.
 ---
 --- logs                            Open the rest.nvim logs file.
@@ -300,14 +308,14 @@ local rest_command_tbl = {
         impl = function(args, opts)
             if vim.bo.filetype ~= "http" then
                 vim.notify(
-                    "`:Rest run` can be only called from http file",
+                    "`:Rest run_all` can be only called from http file",
                     vim.log.levels.ERROR,
                     { title = "rest.nvim" }
                 )
                 return
             end
-            if #args > 1 then
-                vim.notify("Running multiple file isn't supported yet", vim.log.levels.WARN, { title = "rest.nvim" })
+            if #args > 0 then
+                vim.notify("`:Rest run_all` doesn't take arguments", vim.log.levels.WARN, { title = "rest.nvim" })
                 return
             end
             if opts.smods.tab ~= -1 then
@@ -321,20 +329,6 @@ local rest_command_tbl = {
             ui().clear()
             request().run_all()
             open_result_ui(opts)
-        end,
-        ---@return string[]
-        complete = function(args)
-            local names = parser().get_request_names(0)
-            local matches = vim.iter(names)
-                :filter(function(name)
-                    return name:find("^" .. vim.pesc(args))
-                end)
-                :map(function(name)
-                    name = name:gsub("%s+", "\\ ")
-                    return name
-                end)
-                :totable()
-            return matches
         end,
     },
 }

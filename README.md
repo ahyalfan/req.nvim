@@ -272,6 +272,7 @@ conflicts with any of your existing ones.
 | `:Rest open`           | Open result pane                                     |
 | `:Rest run`            | Run request under the cursor                         |
 | `:Rest run {name}`     | Run request with name `{name}`                       |
+| `:Rest run_all`        | Run all requests in current file, one at a time      |
 | `:Rest last`           | Run last request                                     |
 | `:Rest logs`           | Edit logs file                                       |
 | `:Rest cookies`        | Edit cookies file                                    |
@@ -300,6 +301,38 @@ response.body = vim.json.encode(json)
 
 Put `# @lang=lua` comment just above any script elements.
 Scripts without `@lang` will be parsed as javascript code to match with [http spec](https://www.jetbrains.com/help/idea/exploring-http-syntax.html#response-handling).
+
+### Running all requests
+
+`:Rest run_all` runs every request in the current file, one at a time from top to bottom,
+and shows the response of the last request. It stops at the first request that fails.
+
+While the run lasts, requests share their variables:
+
+- Request-local variables set with `request.variables.set()` carry over to the following
+  requests. They take precedence over `@var` declared later in the file, and are discarded
+  when the run ends, even if a request fails.
+- `client.global.set()` sets `vim.env`, so its values last for the whole Vim session, with
+  both `:Rest run` and `:Rest run_all`.
+
+```http
+### login
+POST https://example.com/login
+
+# @lang=lua
+> {%
+local body = vim.json.decode(response.body)
+request.variables.set("token", body.token)
+%}
+
+### profile
+GET https://example.com/profile
+Authorization: Bearer {{token}}
+```
+
+With `:Rest run_all`, the `profile` request uses the token set by `login`. Running `profile`
+alone with `:Rest run` sends an empty token, because there a request-local variable only
+lives for one request.
 
 ## Extensions
 
