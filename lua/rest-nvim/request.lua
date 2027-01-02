@@ -115,6 +115,7 @@ end
 ---Run request in current file.
 ---When `name` is not provided, run request on cursor position
 ---@param name string|nil name of the request
+---@return nio.tasks.Task|nil task Task running the requests, `nil` if there is no request to run
 function M.run(name)
     local req_node = parser.get_request_node(name)
     if not req_node then
@@ -125,7 +126,7 @@ function M.run(name)
         ctx:load_file(vim.b._rest_nvim_env_file)
     end
     local bufnr = vim.api.nvim_get_current_buf()
-    nio.run(function()
+    return nio.run(function()
         local req = parser.parse(req_node, bufnr, ctx)
         if not req then
             logger.error("failed to parse request")
@@ -141,13 +142,17 @@ function M.run(name)
 end
 
 ---run last request
+---@return nio.tasks.Task|nil task Task running the requests, `nil` if there is no request to run
 function M.run_last()
     local req = rest_nvim_last_request
     if not req then
         vim.notify("No last request found", vim.log.levels.WARN, { title = "rest.nvim" })
-        return false
+        return nil
     end
-    run_request(req)
+    -- run_request(req)
+    return nio.run(function()
+        run_request(req)
+    end)
 end
 
 function M.last_request()
